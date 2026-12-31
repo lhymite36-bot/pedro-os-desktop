@@ -1511,3 +1511,137 @@ input, textarea, .selectable {
 .reduced-effects .dock {
   background: linear-gradient(180deg, rgba(43,57,71,.96), rgba(24,34,47,.96));
 }
+
+/* ===== v1.1.0: no top bar, home clock, dock power, Ped Bot notices ===== */
+html, body, #root, .desktop-root {
+  background-color: #04070d;
+}
+
+.wallpaper-layer {
+  background-color: #04070d;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.stage {
+  padding: 18px 28px 12px;
+}
+
+.glass-window {
+  height: min(680px, calc(100vh - var(--dock-tile) - 120px));
+}
+
+.home-greeting {
+  margin-top: -2vh;
+}
+
+.home-clock {
+  font-size: clamp(72px, 11vw, 148px);
+  line-height: 0.95;
+  font-weight: 200;
+  letter-spacing: -0.04em;
+  color: rgba(248, 252, 255, 0.96);
+  text-shadow: 0 4px 36px rgba(0, 0, 0, 0.55);
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 10px;
+}
+
+.home-greeting h1 {
+  font-size: clamp(26px, 2.6vw, 42px);
+  font-weight: 300;
+}
+
+.dock {
+  position: relative;
+}
+
+.dock-power {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(245, 250, 255, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 0.18s ease, transform 0.18s ease, background-color 0.18s ease;
+}
+
+.dock-power:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.power-menu {
+  top: auto;
+  bottom: 148px;
+  right: 22px;
+}
+
+.pedbot-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 4px 0 12px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.05));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.pedbot-notice strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 550;
+}
+
+.pedbot-notice p {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.typing-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(235, 244, 252, 0.9);
+  font-size: 13px;
+}
+
+.typing-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.typing-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #7dd3fc;
+  animation: typingDot 1s ease-in-out infinite;
+}
+
+.typing-dots i:nth-child(2) { animation-delay: 0.15s; }
+.typing-dots i:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes typingDot {
+  0%, 80%, 100% { transform: translateY(0); opacity: 0.45; }
+  40% { transform: translateY(-3px); opacity: 1; }
+}
+
+.dock { padding-right: 56px; }

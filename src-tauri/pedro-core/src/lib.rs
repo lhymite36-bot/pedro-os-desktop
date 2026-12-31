@@ -59,6 +59,9 @@ pub struct Settings {
     pub gemini_api_key: String,
     #[serde(default = "default_gemini_model")]
     pub gemini_model: String,
+    /// When true, the AI section uses Gemini instead of Ped Bot. Default false.
+    #[serde(default)]
+    pub gemini_fallback: bool,
 }
 
 fn default_gemini_model() -> String {
@@ -171,6 +174,7 @@ impl Default for AppState {
                 start_with_windows: false,
                 gemini_api_key: String::new(),
                 gemini_model: default_gemini_model(),
+                gemini_fallback: false,
             },
         }
     }

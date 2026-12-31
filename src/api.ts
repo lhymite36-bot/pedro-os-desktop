@@ -75,6 +75,7 @@ export const DEFAULT_STATE: AppState = {
     startWithWindows: false,
     geminiApiKey: "",
     geminiModel: "gemini-2.5-flash",
+    geminiFallback: false,
   },
 };
 
@@ -235,4 +236,43 @@ export async function exitApp(): Promise<void> {
   if (isTauri()) {
     await invoke("exit_app");
   }
+}
+
+export interface PedBotStatus {
+  running: boolean;
+  needsSignIn: boolean;
+  busy: boolean;
+  paused: boolean;
+  port: number;
+  message: string;
+}
+
+export interface PedBotChatResult {
+  ok: boolean;
+  reply: string;
+  needsSignIn: boolean;
+  notRunning: boolean;
+  error: string;
+}
+
+export async function pedbotStatus(): Promise<PedBotStatus> {
+  if (isTauri()) return invoke<PedBotStatus>("pedbot_status");
+  const preview = new URLSearchParams(window.location.search).get("pedbot");
+  if (preview === "signin") {
+    return { running: true, needsSignIn: true, busy: false, paused: false, port: 8765, message: "Open Ped Bot and sign in" };
+  }
+  if (preview === "ready") {
+    return { running: true, needsSignIn: false, busy: false, paused: false, port: 8765, message: "Ped Bot is ready" };
+  }
+  return { running: false, needsSignIn: false, busy: false, paused: false, port: 8765, message: "Ped Bot isn't running" };
+}
+
+export async function pedbotChat(text: string): Promise<PedBotChatResult> {
+  if (isTauri()) return invoke<PedBotChatResult>("pedbot_chat", { text });
+  return { ok: false, reply: "", needsSignIn: false, notRunning: true, error: "Ped Bot isn't running" };
+}
+
+export async function openPedBot(): Promise<string> {
+  if (isTauri()) return invoke<string>("open_ped_bot");
+  return "preview";
 }

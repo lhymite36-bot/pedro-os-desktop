@@ -76,6 +76,21 @@ export const SettingsModal: React.FC<Props> = ({ settings, onUpdateSettings, onC
           />
         </div>
 
+        <div className="toggle-row">
+          <div>
+            <div style={{ fontSize: 13.5, fontWeight: 500 }}>Use Gemini instead of Ped Bot</div>
+            <div style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>
+              Optional fallback. Off by default, so the AI section talks to Ped Bot.
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={!!settings.geminiFallback}
+            onChange={(e) => onUpdateSettings({ geminiFallback: e.target.checked })}
+            style={{ width: 18, height: 18, accentColor: "#38bdf8", cursor: "pointer" }}
+          />
+        </div>
+
         <div style={{ fontSize: 11.5, color: "var(--text-muted)", textAlign: "center" }}>
           Hotkey: Press Ctrl + Alt + P anytime to show or hide Pedro OS.
         </div>

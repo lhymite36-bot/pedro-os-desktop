@@ -39,6 +39,7 @@ export interface Settings {
   startWithWindows: boolean;
   geminiApiKey: string;
   geminiModel: string;
+  geminiFallback: boolean;
 }
 
 export interface AppState {

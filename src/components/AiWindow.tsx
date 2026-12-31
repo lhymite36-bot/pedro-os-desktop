@@ -1,7 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import type { ChatMessage, Settings } from "../types";
 import { AiOrbAvatar, CloseIcon, GearIcon, SendIcon } from "./Icons";
-import { openExternalUrl } from "../api";
+import {
+  isTauri,
+  openExternalUrl,
+  openPedBot,
+  pedbotChat,
+  pedbotStatus,
+  type PedBotStatus,
+} from "../api";
 
 interface Props {
   history: ChatMessage[];
@@ -74,6 +82,9 @@ const MarkdownContent: React.FC<{ text: string }> = ({ text }) => {
   );
 };
 
+
+type Notice = "offline" | "signin" | null;
+
 export const AiWindow: React.FC<Props> = ({
   history,
   settings,
@@ -81,27 +92,55 @@ export const AiWindow: React.FC<Props> = ({
   onUpdateSettings,
   onClose,
 }) => {
+  const useGemini = !!settings.geminiFallback;
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
+  const [workStatus, setWorkStatus] = useState("");
+  const [notice, setNotice] = useState<Notice>(null);
+  const [pedStatus, setPedStatus] = useState<PedBotStatus | null>(null);
   const [showKeySheet, setShowKeySheet] = useState(false);
   const [keyDraft, setKeyDraft] = useState(settings.geminiApiKey);
   const [modelDraft, setModelDraft] = useState(settings.geminiModel || "gemini-2.5-flash");
   const listRef = useRef<HTMLDivElement>(null);
+  const historyRef = useRef(history);
+  historyRef.current = history;
+
+  const refreshStatus = async () => {
+    if (useGemini) return;
+    const s = await pedbotStatus();
+    setPedStatus(s);
+    if (!s.running) setNotice("offline");
+    else if (s.needsSignIn) setNotice("signin");
+    else setNotice(null);
+  };
+
+  useEffect(() => {
+    refreshStatus();
+    const id = window.setInterval(refreshStatus, 4000);
+    return () => window.clearInterval(id);
+  }, [useGemini]);
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
-  }, [history, streaming]);
+  }, [history, streaming, workStatus, notice]);
 
-  const sendMessage = async () => {
-    const prompt = input.trim();
-    if (!prompt || streaming) return;
+  const patchBot = (botId: string, text: string, base?: ChatMessage[]) => {
+    const source = base ?? historyRef.current;
+    onUpdateHistory(source.map((m) => (m.id === botId ? { ...m, text } : m)));
+  };
 
-    const apiKey = settings.geminiApiKey.trim();
-    if (!apiKey) {
-      setKeyDraft("");
-      setShowKeySheet(true);
+  const sendPedBot = async (prompt: string) => {
+    const status = await pedbotStatus();
+    setPedStatus(status);
+    if (!status.running) {
+      setNotice("offline");
       return;
     }
+    if (status.needsSignIn) {
+      setNotice("signin");
+      return;
+    }
+    setNotice(null);
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -116,51 +155,96 @@ export const AiWindow: React.FC<Props> = ({
       text: "",
       timestamp: formatNow(),
     };
-
-    const nextHistory = [...history, userMsg, botPlaceholder];
+    const nextHistory = [...historyRef.current, userMsg, botPlaceholder];
     onUpdateHistory(nextHistory);
     setInput("");
     setStreaming(true);
+    setWorkStatus("Ped Bot is working…");
+
+    let unlisten: (() => void) | undefined;
+    if (isTauri()) {
+      unlisten = await listen<{ kind: string; text: string }>("pedbot-event", (ev) => {
+        const { kind, text } = ev.payload;
+        if (kind === "status") setWorkStatus(text);
+        else if (kind === "token") patchBot(botId, text);
+      });
+    }
 
     try {
+      const result = await pedbotChat(prompt);
+      if (result.notRunning) {
+        setNotice("offline");
+        onUpdateHistory(nextHistory.filter((m) => m.id !== botId && m.id !== userMsg.id));
+        setInput(prompt);
+      } else if (result.needsSignIn) {
+        setNotice("signin");
+        onUpdateHistory(nextHistory.filter((m) => m.id !== botId && m.id !== userMsg.id));
+        setInput(prompt);
+      } else if (!result.ok) {
+        patchBot(botId, result.error || "Ped Bot could not answer.", nextHistory);
+      } else {
+        patchBot(botId, result.reply, nextHistory);
+      }
+    } catch (err) {
+      patchBot(botId, `Couldn't reach Ped Bot: ${err instanceof Error ? err.message : String(err)}`, nextHistory);
+    } finally {
+      unlisten?.();
+      setStreaming(false);
+      setWorkStatus("");
+    }
+  };
+
+  const sendGemini = async (prompt: string) => {
+    const apiKey = settings.geminiApiKey.trim();
+    if (!apiKey) {
+      setKeyDraft("");
+      setShowKeySheet(true);
+      return;
+    }
+    const userMsg: ChatMessage = {
+      id: `u-${Date.now()}`,
+      role: "user",
+      text: prompt,
+      timestamp: formatNow(),
+    };
+    const botId = `a-${Date.now() + 1}`;
+    const nextHistory = [
+      ...historyRef.current,
+      userMsg,
+      { id: botId, role: "assistant" as const, text: "", timestamp: formatNow() },
+    ];
+    onUpdateHistory(nextHistory);
+    setInput("");
+    setStreaming(true);
+    setWorkStatus("Gemini is answering…");
+    try {
       const model = settings.geminiModel || "gemini-2.5-flash";
-      const contents = [...history.slice(-12), userMsg].map((m) => ({
+      const contents = [...historyRef.current.slice(-12), userMsg].map((m) => ({
         role: m.role === "assistant" ? "model" : "user",
         parts: [{ text: m.text }],
       }));
-
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-          model
-        )}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             systemInstruction: {
-              parts: [
-                {
-                  text: "You are Pedro's helpful AI assistant inside Pedro OS. Be concise, clear, and friendly. Pedro studies data analysis (SQL, Power BI, Python, Tableau, Excel) and prefers SQL subqueries over JOINs.",
-                },
-              ],
+              parts: [{ text: "You are Pedro's helpful AI assistant inside Pedro OS. Be concise, clear, and friendly." }],
             },
             contents,
           }),
         }
       );
-
       if (!res.ok) {
         const errText = await res.text();
         throw new Error(`Gemini API error (${res.status}): ${errText.slice(0, 180)}`);
       }
-
       const reader = res.body?.getReader();
       if (!reader) throw new Error("Streaming response unavailable.");
-
       const decoder = new TextDecoder();
       let buffer = "";
       let accumulated = "";
-
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -176,64 +260,64 @@ export const AiWindow: React.FC<Props> = ({
             const chunk = parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
             if (typeof chunk === "string") {
               accumulated += chunk;
-              onUpdateHistory(
-                nextHistory.map((m) => (m.id === botId ? { ...m, text: accumulated } : m))
-              );
+              patchBot(botId, accumulated, nextHistory.map((m) => (m.id === botId ? { ...m, text: accumulated } : m)));
             }
           } catch {
-            // ignore partial SSE JSON frames
+            // ignore partial frames
           }
         }
       }
-
-      if (!accumulated.trim()) {
-        onUpdateHistory(
-          nextHistory.map((m) =>
-            m.id === botId ? { ...m, text: "No response text returned from Gemini." } : m
-          )
-        );
-      }
+      if (!accumulated.trim()) patchBot(botId, "No response text returned from Gemini.", nextHistory);
     } catch (err) {
-      onUpdateHistory(
-        nextHistory.map((m) =>
-          m.id === botId
-            ? {
-                ...m,
-                text: `Couldn't reach Gemini: ${err instanceof Error ? err.message : String(err)}`,
-              }
-            : m
-        )
-      );
+      patchBot(botId, `Couldn't reach Gemini: ${err instanceof Error ? err.message : String(err)}`, nextHistory);
     } finally {
       setStreaming(false);
+      setWorkStatus("");
     }
   };
 
+  const sendMessage = async () => {
+    const prompt = input.trim();
+    if (!prompt || streaming) return;
+    if (useGemini) await sendGemini(prompt);
+    else await sendPedBot(prompt);
+  };
+
+  const subtitle = useGemini
+    ? settings.geminiApiKey
+      ? `Gemini fallback (${settings.geminiModel})`
+      : "Gemini fallback is on — add your free API key"
+    : pedStatus?.running
+      ? pedStatus.needsSignIn
+        ? "Open Ped Bot and sign in"
+        : pedStatus.message
+      : "Ped Bot isn't running";
+
   return (
-    <section className="glass-window" aria-label="AI Assistant">
+    <section className="glass-window" aria-label="Ped Bot">
       <div className="window-header">
         <div className="window-title-group">
           <AiOrbAvatar size={36} pulsing={streaming} />
           <div>
             <h1 className="window-title" style={{ fontSize: 20 }}>
-              AI Assistant
+              {useGemini ? "Gemini" : "Ped Bot"}
             </h1>
-            <div className="window-subtitle">
-              {settings.geminiApiKey ? `Gemini Free Tier (${settings.geminiModel})` : "Add your free Gemini API key to chat"}
-            </div>
+            <div className="window-subtitle">{subtitle}</div>
           </div>
         </div>
         <div className="window-actions">
-          <button
-            className="glass-btn"
-            onClick={() => {
-              setKeyDraft(settings.geminiApiKey);
-              setModelDraft(settings.geminiModel || "gemini-2.5-flash");
-              setShowKeySheet(true);
-            }}
-          >
-            <GearIcon size={14} /> API Key
-          </button>
+          {useGemini && (
+            <button
+              className="glass-btn"
+              onClick={() => {
+                setKeyDraft(settings.geminiApiKey);
+                setModelDraft(settings.geminiModel || "gemini-2.5-flash");
+                setShowKeySheet(true);
+              }}
+            >
+              <GearIcon size={14} /> API Key
+            </button>
+          )}
           <button
             className="glass-btn"
             onClick={() =>
@@ -241,7 +325,9 @@ export const AiWindow: React.FC<Props> = ({
                 {
                   id: `welcome-${Date.now()}`,
                   role: "assistant",
-                  text: "Fresh chat started, Pedro. What shall we dive into?",
+                  text: useGemini
+                    ? "Fresh chat started, Pedro. What shall we dive into?"
+                    : "Hi Pedro. I'm Ped Bot. Ask me anything, or tell me what to do on your PC.",
                   timestamp: formatNow(),
                 },
               ])
@@ -249,7 +335,7 @@ export const AiWindow: React.FC<Props> = ({
           >
             Clear
           </button>
-          <button className="close-btn" onClick={onClose} aria-label="Close AI">
+          <button className="close-btn" onClick={onClose} aria-label="Close Ped Bot">
             <CloseIcon />
           </button>
         </div>
@@ -257,6 +343,32 @@ export const AiWindow: React.FC<Props> = ({
 
       <div className="window-body" style={{ display: "flex", flexDirection: "column", overflow: "hidden" }}>
         <div className="ai-layout">
+          {notice && !useGemini && (
+            <div className="pedbot-notice">
+              <div>
+                <strong>{notice === "signin" ? "Open Ped Bot and sign in" : "Ped Bot isn't running"}</strong>
+                <p>
+                  {notice === "signin"
+                    ? "Ped Bot needs you to be signed in before Pedro OS can chat with it."
+                    : "Open Ped Bot on this PC, then come back here to chat."}
+                </p>
+              </div>
+              <button
+                className="glass-btn glass-btn--primary"
+                onClick={async () => {
+                  try {
+                    await openPedBot();
+                  } catch (err) {
+                    setWorkStatus(String(err));
+                  }
+                  window.setTimeout(refreshStatus, 2500);
+                }}
+              >
+                {notice === "signin" ? "Open Ped Bot and sign in" : "Open Ped Bot"}
+              </button>
+            </div>
+          )}
+
           <div className="chat-messages" ref={listRef}>
             {history.map((msg) => (
               <div key={msg.id} className={`chat-row ${msg.role === "user" ? "chat-row--user" : ""}`}>
@@ -267,6 +379,15 @@ export const AiWindow: React.FC<Props> = ({
                 </div>
               </div>
             ))}
+            {streaming && (
+              <div className="chat-row">
+                <AiOrbAvatar size={30} pulsing />
+                <div className="typing-indicator" aria-live="polite">
+                  <span className="typing-dots"><i /><i /><i /></span>
+                  <span>{workStatus || (useGemini ? "Gemini is answering…" : "Ped Bot is working…")}</span>
+                </div>
+              </div>
+            )}
           </div>
 
           <form
@@ -280,7 +401,7 @@ export const AiWindow: React.FC<Props> = ({
               className="chat-input"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask anything, Pedro..."
+              placeholder={useGemini ? "Ask anything, Pedro..." : "Message Ped Bot, Pedro..."}
               disabled={streaming}
             />
             <button className="chat-send-btn" type="submit" disabled={streaming || !input.trim()} aria-label="Send">
@@ -295,50 +416,28 @@ export const AiWindow: React.FC<Props> = ({
           <div className="sheet-card" onClick={(e) => e.stopPropagation()}>
             <div className="sheet-title">Gemini Free-Tier API Key</div>
             <p style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-              Stored locally on your PC only. Get a free API key (no billing required) from Google AI Studio.
+              Stored locally on your PC only. Used only when Gemini fallback is switched on.
             </p>
-            <button
-              className="glass-btn"
-              type="button"
-              onClick={() => openExternalUrl("https://aistudio.google.com/apikey")}
-              style={{ alignSelf: "flex-start" }}
-            >
+            <button className="glass-btn" type="button" onClick={() => openExternalUrl("https://aistudio.google.com/apikey")} style={{ alignSelf: "flex-start" }}>
               Open Google AI Studio ↗
             </button>
             <label className="field-label">
               API Key
-              <input
-                className="glass-input"
-                type="password"
-                value={keyDraft}
-                onChange={(e) => setKeyDraft(e.target.value)}
-                placeholder="AIza..."
-                autoFocus
-              />
+              <input className="glass-input" type="password" value={keyDraft} onChange={(e) => setKeyDraft(e.target.value)} placeholder="AIza..." autoFocus />
             </label>
             <label className="field-label">
               Free Model
-              <select
-                className="glass-input"
-                value={modelDraft}
-                onChange={(e) => setModelDraft(e.target.value)}
-                style={{ background: "rgba(16,24,38,0.95)" }}
-              >
+              <select className="glass-input" value={modelDraft} onChange={(e) => setModelDraft(e.target.value)} style={{ background: "rgba(16,24,38,0.95)" }}>
                 <option value="gemini-2.5-flash">gemini-2.5-flash (recommended)</option>
                 <option value="gemini-2.0-flash">gemini-2.0-flash</option>
               </select>
             </label>
             <div className="sheet-actions">
-              <button className="glass-btn" onClick={() => setShowKeySheet(false)}>
-                Cancel
-              </button>
+              <button className="glass-btn" onClick={() => setShowKeySheet(false)}>Cancel</button>
               <button
                 className="glass-btn glass-btn--primary"
                 onClick={() => {
-                  onUpdateSettings({
-                    geminiApiKey: keyDraft.trim(),
-                    geminiModel: modelDraft,
-                  });
+                  onUpdateSettings({ geminiApiKey: keyDraft.trim(), geminiModel: modelDraft });
                   setShowKeySheet(false);
                 }}
               >

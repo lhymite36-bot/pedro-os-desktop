@@ -7,6 +7,9 @@ import {
   minimizeToWindows,
   saveAppState,
 } from "./api";
+import auroraDefault from "../public/assets/aurora-default.jpg";
+import auroraCyan from "../public/assets/aurora-cyan.jpg";
+import auroraViolet from "../public/assets/aurora-violet.jpg";
 import {
   AiIcon,
   GamesIcon,
@@ -14,7 +17,6 @@ import {
   LearningIcon,
   PhotosIcon,
   PowerIcon,
-  WaterDropLogo,
 } from "./components/Icons";
 import { LearningWindow } from "./components/LearningWindow";
 import { GamesWindow } from "./components/GamesWindow";
@@ -23,9 +25,9 @@ import { PhotosWindow } from "./components/PhotosWindow";
 import { SettingsModal } from "./components/SettingsModal";
 
 const WALLPAPER_MAP: Record<Settings["wallpaper"], string> = {
-  default: "/assets/aurora-default.jpg",
-  cyan: "/assets/aurora-cyan.jpg",
-  violet: "/assets/aurora-violet.jpg",
+  default: auroraDefault,
+  cyan: auroraCyan,
+  violet: auroraViolet,
 };
 
 const DOCK_ITEMS: { id: SectionId; label: string; icon: React.ReactNode }[] = [
@@ -104,7 +106,7 @@ export const App: React.FC = () => {
     setState((prev) => ({ ...prev, settings: { ...prev.settings, ...patch } }));
   }, []);
 
-  const timeStr = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const timeStr = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M/i, "");
   const hour = now.getHours();
   const greeting = hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 18 ? "Good afternoon" : hour < 5 ? "Good evening" : "Good evening";
   const homeDate = now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
@@ -115,38 +117,16 @@ export const App: React.FC = () => {
       className={`desktop-root ${state.settings.reducedEffects ? "reduced-effects" : ""} ${activeSection ? "desktop-root--window" : ""} ${hidden ? "desktop-root--hidden" : ""}`}
       onClick={() => powerMenuOpen && setPowerMenuOpen(false)}
     >
-      <div className="wallpaper-layer">
+      <div
+        className="wallpaper-layer"
+        style={{ backgroundImage: "url(" + (WALLPAPER_MAP[state.settings.wallpaper] || WALLPAPER_MAP.default) + ")" }}
+      >
         <img
           className="wallpaper-img"
           src={WALLPAPER_MAP[state.settings.wallpaper] || WALLPAPER_MAP.default}
           alt=""
         />
       </div>
-
-      {/* Thin liquid-glass top bar */}
-      <header className="top-bar">
-        <div className="top-brand">
-          <WaterDropLogo size={20} />
-          <span>Pedro OS</span>
-        </div>
-
-        <div className="top-right">
-          <div className="top-clock">
-            <span className="top-date">{dateStr}</span>
-            <span>{timeStr}</span>
-          </div>
-          <button
-            className="top-icon-btn"
-            aria-label="Power & Settings"
-            onClick={(e) => {
-              e.stopPropagation();
-              setPowerMenuOpen((o) => !o);
-            }}
-          >
-            <PowerIcon size={15} />
-          </button>
-        </div>
-      </header>
 
       {powerMenuOpen && (
         <div className="power-menu" onClick={(e) => e.stopPropagation()}>
@@ -191,6 +171,7 @@ export const App: React.FC = () => {
       <main className="stage">
         {activeSection === null && (
           <div className="home-greeting">
+            <div className="home-clock">{timeStr}</div>
             <h1>{greeting}, Pedro</h1>
             <p>{homeDate}</p>
           </div>
@@ -251,6 +232,16 @@ export const App: React.FC = () => {
               </button>
             );
           })}
+          <button
+            className="dock-power"
+            aria-label="Power & Settings"
+            onClick={(e) => {
+              e.stopPropagation();
+              setPowerMenuOpen((o) => !o);
+            }}
+          >
+            <PowerIcon size={16} />
+          </button>
         </div>
       </nav>
 

@@ -2,6 +2,8 @@ use pedro_core::{
     check_game_path_status, default_state_path, detect_roblox_studio_path, load_state_from_path,
     save_state_to_path, scan_photos_in_dirs, AppState, GameStatus, PhotoItem, AUTO_ROBLOX_TOKEN,
 };
+mod pedbot;
+
 use std::path::PathBuf;
 use std::process::Command;
 use tauri::{
@@ -164,6 +166,30 @@ fn set_autostart(enabled: bool) -> Result<bool, String> {
     }
 }
 
+
+#[tauri::command]
+fn pedbot_status() -> pedbot::PedBotStatus {
+    pedbot::probe_status()
+}
+
+#[tauri::command]
+async fn pedbot_chat(app: AppHandle, text: String) -> pedbot::PedBotChatResult {
+    tauri::async_runtime::spawn_blocking(move || pedbot::chat(&app, &text))
+        .await
+        .unwrap_or_else(|e| pedbot::PedBotChatResult {
+            ok: false,
+            reply: String::new(),
+            needs_sign_in: false,
+            not_running: false,
+            error: format!("Ped Bot request failed: {e}"),
+        })
+}
+
+#[tauri::command]
+fn open_ped_bot() -> Result<String, String> {
+    pedbot::launch_ped_bot()
+}
+
 #[tauri::command]
 fn minimize_to_windows(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
@@ -218,6 +244,11 @@ pub fn run() {
             // Register Ctrl+Alt+P global hotkey
             let _ = app.global_shortcut().register(toggle_shortcut);
 
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_fullscreen(true);
+                let _ = window.set_decorations(false);
+            }
+
             // System tray so Pedro can restore or exit anytime
             let show_i = MenuItem::with_id(app, "show", "Show Pedro OS (Ctrl+Alt+P)", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Exit Pedro OS", true, None::<&str>)?;
@@ -260,6 +291,9 @@ pub fn run() {
             set_autostart,
             minimize_to_windows,
             exit_app,
+            pedbot_status,
+            pedbot_chat,
+            open_ped_bot,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Pedro OS");
