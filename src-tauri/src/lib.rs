@@ -245,8 +245,14 @@ pub fn run() {
             let _ = app.global_shortcut().register(toggle_shortcut);
 
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_fullscreen(true);
                 let _ = window.set_decorations(false);
+                if let Ok(Some(monitor)) = window.current_monitor() {
+                    let size = monitor.size();
+                    let pos = monitor.position();
+                    let _ = window.set_position(tauri::PhysicalPosition::new(pos.x, pos.y));
+                    let _ = window.set_size(tauri::PhysicalSize::new(size.width, size.height));
+                }
+                let _ = window.set_fullscreen(true);
             }
 
             // System tray so Pedro can restore or exit anytime

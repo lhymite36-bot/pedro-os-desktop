@@ -49,16 +49,25 @@ input, textarea, .selectable {
 .wallpaper-layer {
   position: fixed;
   inset: 0;
+  width: 100vw;
+  height: 100vh;
   z-index: 0;
   pointer-events: none;
+  background-color: #07141a;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 
 .wallpaper-img {
-  width: 100%;
-  height: 100%;
+  position: absolute;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
   object-fit: cover;
+  object-position: center;
   display: block;
-  transform: scale(1.01);
   transition: opacity 0.45s var(--ease-smooth);
 }
 

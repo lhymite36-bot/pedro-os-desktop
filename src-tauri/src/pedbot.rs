@@ -459,6 +459,43 @@ pub fn launch_ped_bot() -> Result<String, String> {
 
     #[cfg(target_os = "windows")]
     {
+        // If Ped Bot is already running hidden in the tray, bring its window forward.
+        let script = r##"
+Add-Type @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public class PBShow {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+}
+"@
+$script:found = [IntPtr]::Zero
+$cb = [PBShow+EnumProc]{ param($h, $l)
+  $sb = New-Object System.Text.StringBuilder 256
+  [PBShow]::GetWindowText($h, $sb, 256) | Out-Null
+  if ($sb.ToString() -eq 'Ped Bot') { $script:found = $h }
+  return $true
+}
+[PBShow]::EnumWindows($cb, [IntPtr]::Zero) | Out-Null
+if ($script:found -ne [IntPtr]::Zero) {
+  [PBShow]::ShowWindow($script:found, 9) | Out-Null
+  [PBShow]::ShowWindow($script:found, 5) | Out-Null
+  [PBShow]::SetForegroundWindow($script:found) | Out-Null
+  exit 0
+}
+exit 2
+"##;
+        let shown = Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+        if matches!(shown, Ok(st) if st.success()) {
+            return Ok("Ped Bot window".into());
+        }
         Command::new("cmd")
             .args(["/C", "start", "", &target.to_string_lossy()])
             .creation_flags(CREATE_NO_WINDOW)

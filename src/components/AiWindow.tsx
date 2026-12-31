@@ -135,39 +135,41 @@ export const AiWindow: React.FC<Props> = ({
   };
 
   const sendPedBot = async (prompt: string) => {
-    let status = await pedbotStatus();
-    const sendDeadline = Date.now() + 12000;
-    while ((!status.running || status.needsSignIn) && Date.now() < sendDeadline) {
-      await new Promise((r) => setTimeout(r, 1000));
-      status = await pedbotStatus();
-    }
-    setPedStatus(status);
-    if (!status.running) {
-      setNotice("offline");
-      return;
-    }
-    if (status.needsSignIn) {
-      setNotice("signin");
-      return;
-    }
-    setNotice(null);
-
     const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
+      id: "u-" + Date.now(),
       role: "user",
       text: prompt,
       timestamp: formatNow(),
     };
-    const botId = `a-${Date.now() + 1}`;
+    const botId = "a-" + (Date.now() + 1);
     const botPlaceholder: ChatMessage = {
       id: botId,
       role: "assistant",
       text: "",
       timestamp: formatNow(),
     };
-    const nextHistory = [...historyRef.current, userMsg, botPlaceholder];
-    onUpdateHistory(nextHistory);
+    const posted = [...historyRef.current, userMsg, botPlaceholder];
+    onUpdateHistory(posted);
     setInput("");
+
+    let status = await pedbotStatus();
+    const sendDeadline = Date.now() + 8000;
+    while ((!status.running || status.needsSignIn) && Date.now() < sendDeadline) {
+      await new Promise((r) => setTimeout(r, 1000));
+      status = await pedbotStatus();
+    }
+    setPedStatus(status);
+    if (!status.running || status.needsSignIn) {
+      const why = !status.running
+        ? "Ped Bot isn't running. Open Ped Bot, then send again."
+        : "Ped Bot is not signed in. Open Ped Bot and sign in, then send again.";
+      setNotice(!status.running ? "offline" : "signin");
+      onUpdateHistory(posted.map((m) => (m.id === botId ? { ...m, text: why } : m)));
+      return;
+    }
+    setNotice(null);
+
+    const nextHistory = posted;
     setStreaming(true);
     setWorkStatus("Ped Bot is working…");
 
@@ -184,12 +186,10 @@ export const AiWindow: React.FC<Props> = ({
       const result = await pedbotChat(prompt);
       if (result.notRunning) {
         setNotice("offline");
-        onUpdateHistory(nextHistory.filter((m) => m.id !== botId && m.id !== userMsg.id));
-        setInput(prompt);
+        patchBot(botId, "Ped Bot isn't running. Open Ped Bot, then send again.", nextHistory);
       } else if (result.needsSignIn) {
         setNotice("signin");
-        onUpdateHistory(nextHistory.filter((m) => m.id !== botId && m.id !== userMsg.id));
-        setInput(prompt);
+        patchBot(botId, "Ped Bot is not signed in. Open Ped Bot and sign in, then send again.", nextHistory);
       } else if (!result.ok) {
         patchBot(botId, result.error || "Ped Bot could not answer.", nextHistory);
       } else {
