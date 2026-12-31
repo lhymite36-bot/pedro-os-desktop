@@ -1,6 +1,6 @@
 [package]
 name = "pedro-os"
-version = "1.0.0"
+version = "1.0.1"
 description = "Pedro OS - Liquid-Glass Desktop Environment"
 authors = ["Pedro"]
 edition = "2021"

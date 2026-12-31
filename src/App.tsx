@@ -43,6 +43,7 @@ export const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
+  const [hidden, setHidden] = useState(() => document.hidden);
   const toastTimer = useRef<number | null>(null);
 
   useEffect(() => {
@@ -70,7 +71,15 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 1000 * 15);
-    return () => window.clearInterval(id);
+    const onVisibility = () => {
+      setHidden(document.hidden);
+      if (!document.hidden) setNow(new Date());
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   useEffect(() => {
@@ -96,11 +105,14 @@ export const App: React.FC = () => {
   }, []);
 
   const timeStr = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const hour = now.getHours();
+  const greeting = hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 18 ? "Good afternoon" : hour < 5 ? "Good evening" : "Good evening";
+  const homeDate = now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
   const dateStr = now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 
   return (
     <div
-      className={`desktop-root ${state.settings.reducedEffects ? "reduced-effects" : ""}`}
+      className={`desktop-root ${state.settings.reducedEffects ? "reduced-effects" : ""} ${activeSection ? "desktop-root--window" : ""} ${hidden ? "desktop-root--hidden" : ""}`}
       onClick={() => powerMenuOpen && setPowerMenuOpen(false)}
     >
       <div className="wallpaper-layer">
@@ -177,6 +189,12 @@ export const App: React.FC = () => {
 
       {/* Center Stage */}
       <main className="stage">
+        {activeSection === null && (
+          <div className="home-greeting">
+            <h1>{greeting}, Pedro</h1>
+            <p>{homeDate}</p>
+          </div>
+        )}
         {activeSection === "learning" && (
           <LearningWindow
             courses={state.courses}
