@@ -105,9 +105,14 @@ export const AiWindow: React.FC<Props> = ({
   const historyRef = useRef(history);
   historyRef.current = history;
 
-  const refreshStatus = async () => {
+  const refreshStatus = async (quiet = false) => {
     if (useGemini) return;
-    const s = await pedbotStatus();
+    const deadline = Date.now() + (quiet ? 15000 : 0);
+    let s = await pedbotStatus();
+    while (quiet && (!s.running || s.needsSignIn) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 1000));
+      s = await pedbotStatus();
+    }
     setPedStatus(s);
     if (!s.running) setNotice("offline");
     else if (s.needsSignIn) setNotice("signin");
@@ -115,8 +120,8 @@ export const AiWindow: React.FC<Props> = ({
   };
 
   useEffect(() => {
-    refreshStatus();
-    const id = window.setInterval(refreshStatus, 4000);
+    refreshStatus(true);
+    const id = window.setInterval(() => refreshStatus(false), 4000);
     return () => window.clearInterval(id);
   }, [useGemini]);
 
@@ -130,7 +135,12 @@ export const AiWindow: React.FC<Props> = ({
   };
 
   const sendPedBot = async (prompt: string) => {
-    const status = await pedbotStatus();
+    let status = await pedbotStatus();
+    const sendDeadline = Date.now() + 12000;
+    while ((!status.running || status.needsSignIn) && Date.now() < sendDeadline) {
+      await new Promise((r) => setTimeout(r, 1000));
+      status = await pedbotStatus();
+    }
     setPedStatus(status);
     if (!status.running) {
       setNotice("offline");

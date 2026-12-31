@@ -158,12 +158,24 @@ fn auth_requires_sign_in(port: u16) -> bool {
     }
 }
 
+
+fn bridge_needs_sign_in(port: u16) -> bool {
+    match request(port, "GET", "/api/pedro-os/status", None, Duration::from_secs(4)) {
+        Ok(res) if res.status == 200 => {
+            let v = json_body(&res.body);
+            !v.get("signedIn").and_then(|x| x.as_bool()).unwrap_or(false)
+        }
+        // Older Ped Bot without the local bridge: keep the previous rule.
+        _ => auth_requires_sign_in(port),
+    }
+}
+
 pub fn probe_status() -> PedBotStatus {
     let port = pedbot_port();
     match request(port, "GET", "/api/status", None, Duration::from_secs(4)) {
         Ok(res) if res.status == 200 => {
             let v = json_body(&res.body);
-            let needs_sign_in = auth_requires_sign_in(port);
+            let needs_sign_in = bridge_needs_sign_in(port);
             let busy = v.get("busy").and_then(|x| x.as_bool()).unwrap_or(false);
             let paused = v.get("paused").and_then(|x| x.as_bool()).unwrap_or(false);
             let message = if needs_sign_in {
@@ -293,7 +305,7 @@ pub fn chat(app: &AppHandle, text: &str) -> PedBotChatResult {
     let res = match request(
         port,
         "POST",
-        "/api/chat",
+        "/api/pedro-os/chat",
         Some(&body),
         Duration::from_secs(60 * 20),
     ) {
